@@ -1,0 +1,26 @@
+name: sams
+description: >-
+  SAMS - SA Management System for PUPUK, UMPSA (SRS_SAMS 1.1.26).
+  Company registration, entrepreneurship competitions, KPI & progress,
+  bulletin & media promotion.
+publish_to: 'none'
+
+version: 1.1.26+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  provider: ^6.1.2                     # state management
+  file_picker: ^8.1.2                  # documents, evidence and media uploads (8.x API: FilePicker.platform)
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
