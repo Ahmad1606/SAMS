@@ -1,16 +1,95 @@
+import 'dart:async';
+
 import '../core/config.dart';
 import '../core/result.dart';
+import '../data/competition_repository.dart';
 import '../data/data_store.dart';
 import '../models/models.dart';
 import 'notification_service.dart';
 
+/// Where competition data currently comes from.
+enum SyncState {
+  /// No database configured: demo data kept in memory only.
+  offline,
+
+  /// Connecting to Firebase / loading the first snapshot.
+  connecting,
+
+  /// Live: data is read from and written to Cloud Firestore.
+  online,
+
+  /// Firebase reported an error (see [CompetitionService.syncError]).
+  error,
+}
+
 /// Manage Entrepreneurship Competition (SAMS-UC-200, REQ-201..209).
+///
+/// Business rules live here. When a [CompetitionRepository] is given, every
+/// change is also saved to Cloud Firestore and the lists are kept in sync with
+/// the database in real time, so all users see the same competitions.
 class CompetitionService {
   final DataStore db;
   final NotificationService notifier;
   final void Function() _changed;
+  final CompetitionRepository? repository;
 
-  CompetitionService(this.db, this.notifier, this._changed);
+  SyncState _syncState;
+  String? _syncError;
+  StreamSubscription<List<Competition>>? _competitionSub;
+  StreamSubscription<List<CompetitionEntry>>? _entrySub;
+
+  CompetitionService(this.db, this.notifier, this._changed, {this.repository, String? initialError})
+      : _syncState = initialError != null ? SyncState.error : SyncState.offline,
+        _syncError = initialError;
+
+  SyncState get syncState => _syncState;
+  String? get syncError => _syncError;
+  bool get isCloud => repository != null;
+
+  // ------------------------------------------------------------- sync
+  /// Uploads the demo competitions if the database is empty, then listens
+  /// to Firestore so the local lists always mirror the database.
+  Future<void> connect() async {
+    final repo = repository;
+    if (repo == null) return;
+    _setSync(SyncState.connecting);
+    try {
+      await repo.seedIfEmpty([...db.competitions], [...db.entries]);
+    } catch (e) {
+      _setSync(SyncState.error, 'Could not reach Firestore: $e');
+      return;
+    }
+    _competitionSub = repo.watchCompetitions().listen((list) {
+      db.competitions
+        ..clear()
+        ..addAll(list);
+      _setSync(SyncState.online);
+    }, onError: (Object e) => _setSync(SyncState.error, 'Firestore error: $e'));
+    _entrySub = repo.watchEntries().listen((list) {
+      db.entries
+        ..clear()
+        ..addAll(list);
+      _changed();
+    }, onError: (Object e) => _setSync(SyncState.error, 'Firestore error: $e'));
+  }
+
+  Future<void> dispose() async {
+    await _competitionSub?.cancel();
+    await _entrySub?.cancel();
+  }
+
+  void _setSync(SyncState state, [String? error]) {
+    _syncState = state;
+    _syncError = error;
+    _changed();
+  }
+
+  /// Saves to Firestore in the background; a failure is shown in the UI.
+  void _persist(Future<void> Function(CompetitionRepository repo) write) {
+    final repo = repository;
+    if (repo == null) return;
+    write(repo).catchError((Object e) => _setSync(SyncState.error, 'Could not save to Firestore: $e'));
+  }
 
   // ------------------------------------------------------- availability
   /// SAMS-REQ-209
@@ -137,7 +216,7 @@ class CompetitionService {
     if (error != null) return Result.fail(error);
     final now = DateTime.now();
     final c = Competition(
-      id: db.nextId('CP'),
+      id: repository?.newCompetitionId() ?? db.nextId('CP'),
       name: d.name.trim(),
       organizer: d.organizer.trim(),
       description: d.description.trim(),
@@ -151,6 +230,7 @@ class CompetitionService {
       createdAt: now,
     );
     db.competitions.add(c);
+    _persist((r) => r.saveCompetition(c));
     _notifyMatches(c);
     _changed();
     return Result.ok(c.id);
@@ -175,6 +255,7 @@ class CompetitionService {
       ..eligibility = d.eligibility
       ..faculties = [...d.faculties]
       ..updatedAt = DateTime.now();
+    _persist((r) => r.saveCompetition(c));
     _changed();
     return const Result.ok('Competition updated.');
   }
@@ -186,6 +267,7 @@ class CompetitionService {
     c
       ..entriesClosed = closed
       ..updatedAt = DateTime.now();
+    _persist((r) => r.saveCompetition(c));
     _changed();
     return Result.ok(closed ? 'Entries closed.' : 'Entries reopened.');
   }
@@ -203,15 +285,17 @@ class CompetitionService {
     if (hasJoined(userId, competitionId)) return const Result.fail('You have already registered for this competition.');
     if (teamName.trim().isEmpty) return const Result.fail('Team name is required.');
     final cleaned = members.map((m) => m.trim().toUpperCase()).where((m) => m.isNotEmpty && m != userId).toSet().toList();
-    db.entries.add(CompetitionEntry(
-      id: db.nextId('E'),
+    final entry = CompetitionEntry(
+      id: entryDocId(competitionId, userId),
       competitionId: competitionId,
       userId: userId,
       projectId: projectId,
       teamName: teamName.trim(),
       members: cleaned,
       registeredAt: DateTime.now(),
-    ));
+    );
+    db.entries.add(entry);
+    _persist((r) => r.createEntry(entry));
     notifier.send(userId, 'Registration confirmed', 'Team ${teamName.trim()} is registered for ${c.name}.',
         type: NotifType.success);
     for (final m in cleaned) {

@@ -20,6 +20,7 @@ class AdminCompetitionsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const CloudStatusBanner(),
           FilledButton.icon(
             style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
             icon: const Icon(Icons.add),

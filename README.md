@@ -29,6 +29,12 @@ Package versions are locked in `pubspec.lock`. Use `flutter pub get`, not `flutt
 
 Run the tests with `flutter test`.
 
+## Firebase (Manage Entrepreneurship Competition)
+
+Competitions and team registrations are stored in **Cloud Firestore**. Follow
+[`FIREBASE_SETUP.md`](FIREBASE_SETUP.md) once to connect your own Firebase project.
+Until then, the app runs on demo data and the Compete screen shows "Demo mode".
+
 ## Demo accounts (password `pass123`)
 
 Pick the matching role on the login screen, or tap an account under **Demo accounts** to fill it in.
@@ -73,5 +79,5 @@ test/
 
 ## Notes
 
-- **Data is in memory.** All data lives in `DataStore` and resets when the app restarts. Screens only talk to the services, so a real backend (Firebase or a REST API) can replace `DataStore` later without changing the UI.
+- **Data:** competitions use Firebase (see above). Other modules keep their data in `DataStore`, which resets when the app restarts. Screens only talk to the services, so those modules can move to Firebase the same way later.
 - **File uploads** (business plan, IC copy, evidence, cover image) use the `file_picker` package. Files are kept in memory with the record.

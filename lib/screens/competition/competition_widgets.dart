@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../services/competition_service.dart';
 import '../../state/app_state.dart';
 import '../../widgets/common.dart';
 import 'competition_detail_screen.dart';
@@ -89,5 +90,48 @@ class CompetitionCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Shows where competition data comes from: live Firebase or demo data.
+class CloudStatusBanner extends StatelessWidget {
+  const CloudStatusBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final svc = context.watch<AppState>().competitions;
+    final label = svc.repository?.label ?? 'Firebase';
+    switch (svc.syncState) {
+      case SyncState.online:
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(children: [
+            const Icon(Icons.cloud_done_outlined, size: 16, color: AppColors.success),
+            const SizedBox(width: 6),
+            Text('Live - synced with $label', style: const TextStyle(fontSize: 12, color: AppColors.success)),
+          ]),
+        );
+      case SyncState.connecting:
+        return const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Row(children: [
+            SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(width: 8),
+            Text('Connecting to Firebase...', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          ]),
+        );
+      case SyncState.offline:
+        return const NoticeBanner(
+          icon: Icons.cloud_off_outlined,
+          color: AppColors.muted,
+          message: 'Demo mode: competitions are not saved to a database.',
+        );
+      case SyncState.error:
+        return NoticeBanner(
+          icon: Icons.cloud_off_outlined,
+          color: AppColors.warning,
+          message: svc.syncError ?? 'Firebase error.',
+        );
+    }
   }
 }

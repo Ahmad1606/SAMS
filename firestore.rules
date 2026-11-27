@@ -1,0 +1,56 @@
+rules_version = '2';
+
+// Security rules for the Manage Entrepreneurship Competition module (SAMS-UC-200).
+//
+// NOTE: login in SAMS is not on Firebase Authentication yet (that is the
+// UC-100 module), so these rules cannot check WHO is writing. They check
+// WHAT is written: required fields, valid values, one registration per user
+// per competition, and no registration after entries close.
+// Once the team adds Firebase Auth, also require `request.auth != null`
+// and an admin role for writes to /competitions.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function validCompetition(d) {
+      return d.keys().hasAll(['name', 'organizer', 'description', 'level', 'entryDeadline',
+                              'eventDate', 'tags', 'prize', 'eligibility', 'faculties',
+                              'entriesClosed', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 150
+        && d.organizer is string && d.organizer.size() > 0
+        && d.description is string && d.description.size() > 0 && d.description.size() <= 5000
+        && d.prize is string && d.prize.size() > 0
+        && d.level in ['university', 'state', 'national', 'international']
+        && d.eligibility in ['students', 'staff', 'both']
+        && d.entryDeadline is timestamp && d.eventDate is timestamp
+        && d.eventDate >= d.entryDeadline
+        && d.tags is list && d.tags.size() > 0 && d.tags.size() <= 20
+        && d.faculties is list
+        && d.entriesClosed is bool;
+    }
+
+    // ------------------------------------------------------ competitions
+    match /competitions/{competitionId} {
+      allow read: if true;
+      allow create, update: if validCompetition(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------- competition_entries
+    // Document id = <competitionId>_<userId>, so a user can register once.
+    match /competition_entries/{entryId} {
+      allow read: if true;
+
+      allow create: if
+        entryId == request.resource.data.competitionId + '_' + request.resource.data.userId
+        && request.resource.data.teamName is string
+        && request.resource.data.teamName.size() > 0
+        && request.resource.data.members is list
+        && exists(/databases/$(database)/documents/competitions/$(request.resource.data.competitionId))
+        && get(/databases/$(database)/documents/competitions/$(request.resource.data.competitionId)).data.entriesClosed == false
+        && request.time < get(/databases/$(database)/documents/competitions/$(request.resource.data.competitionId)).data.entryDeadline + duration.value(1, 'd');
+
+      // Registrations cannot be changed or removed from the app.
+      allow update, delete: if false;
+    }
+  }
+}

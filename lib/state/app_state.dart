@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../core/result.dart';
+import '../data/competition_repository.dart';
 import '../data/data_store.dart';
 import '../models/models.dart';
 import '../services/bulletin_service.dart';
@@ -22,11 +23,15 @@ class AppState extends ChangeNotifier {
   late final KpiService kpi;
   late final BulletinService bulletins;
 
-  AppState({DataStore? store}) : db = store ?? DataStore.seeded() {
+  /// [competitionRepository] connects the competition module to Firebase.
+  /// Leave it null to run everything on in-memory demo data.
+  AppState({DataStore? store, CompetitionRepository? competitionRepository, String? firebaseError})
+      : db = store ?? DataStore.seeded() {
     notifications = NotificationService(db, _changed);
     users = UserService(db, notifications, _changed);
     companies = CompanyService(db, notifications, _changed);
-    competitions = CompetitionService(db, notifications, _changed);
+    competitions = CompetitionService(db, notifications, _changed,
+        repository: competitionRepository, initialError: firebaseError);
     kpi = KpiService(db, notifications, _changed);
     bulletins = BulletinService(db, notifications, _changed);
   }

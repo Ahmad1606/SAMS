@@ -100,6 +100,7 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const CloudStatusBanner(),
           if (member)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
