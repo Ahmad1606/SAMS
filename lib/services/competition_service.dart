@@ -56,7 +56,7 @@ class CompetitionService {
     try {
       await repo.seedIfEmpty([...db.competitions], [...db.entries]);
     } catch (e) {
-      _setSync(SyncState.error, 'Could not reach Firestore: $e');
+      _setSync(SyncState.error, '$e');
       return;
     }
     _competitionSub = repo.watchCompetitions().listen((list) {

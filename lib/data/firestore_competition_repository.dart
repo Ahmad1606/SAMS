@@ -63,18 +63,49 @@ class FirestoreCompetitionRepository implements CompetitionRepository {
 
   @override
   Future<bool> seedIfEmpty(List<Competition> competitions, List<CompetitionEntry> entries) async {
-    final existing = await _competitions.limit(1).get();
+    // Each step is labelled so an error says exactly what Firestore refused.
+    final QuerySnapshot<Map<String, dynamic>> existing;
+    try {
+      existing = await _competitions.limit(1).get();
+    } catch (e) {
+      throw FirestoreStepException('reading "$competitionsCollection"', e);
+    }
     if (existing.docs.isNotEmpty) return false;
-    final batch = _fs.batch();
-    for (final c in competitions) {
-      batch.set(_competitions.doc(c.id), competitionToMap(c));
+
+    try {
+      final batch = _fs.batch();
+      for (final c in competitions) {
+        batch.set(_competitions.doc(c.id), competitionToMap(c));
+      }
+      await batch.commit();
+    } catch (e) {
+      throw FirestoreStepException('uploading demo competitions', e);
     }
-    for (final e in entries) {
-      batch.set(_entries.doc(entryDocId(e.competitionId, e.userId)), entryToMap(e));
+
+    // Separate batch, so the entry rule can see the competitions above.
+    if (entries.isNotEmpty) {
+      try {
+        final batch = _fs.batch();
+        for (final e in entries) {
+          batch.set(_entries.doc(entryDocId(e.competitionId, e.userId)), entryToMap(e));
+        }
+        await batch.commit();
+      } catch (e) {
+        throw FirestoreStepException('uploading demo registrations', e);
+      }
     }
-    await batch.commit();
     return true;
   }
+}
+
+/// Error that names the Firestore step that failed.
+class FirestoreStepException implements Exception {
+  final String step;
+  final Object cause;
+  FirestoreStepException(this.step, this.cause);
+
+  @override
+  String toString() => 'Firestore refused $step: $cause';
 }
 
 // ------------------------------------------------------------------ mapping

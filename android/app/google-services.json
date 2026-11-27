@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "312717200167",
+    "project_id": "sams-c1cf7",
+    "storage_bucket": "sams-c1cf7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:312717200167:android:b6f3f69dd4f80c45ea3702",
+        "android_client_info": {
+          "package_name": "my.edu.umpsa.sams"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAJuaI_PrODh5Bc9Sz3FT5no7cpq0bBbjc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
