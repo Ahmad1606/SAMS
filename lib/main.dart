@@ -1,13 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:sams/core/config.dart';
 import 'package:sams/core/theme.dart';
-import 'package:sams/model/repository/competition_repository.dart';
-import 'package:sams/model/repository/firestore_competition_repository.dart';
-import 'package:sams/firebase_options.dart';
+import 'package:sams/services/firebase_service.dart';
 import 'package:sams/screen/auth/login_screen.dart';
 import 'package:sams/screen/shell/role_shell.dart';
 import 'package:sams/controller/app_controller.dart';
@@ -17,17 +13,9 @@ Future<void> main() async {
 
   // Manage Entrepreneurship Competition stores its data in Cloud Firestore.
   // If Firebase is not configured yet, the app still runs on demo data.
-  CompetitionRepository? competitionRepository;
-  String? firebaseError;
-  try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-    competitionRepository = FirestoreCompetitionRepository(FirebaseFirestore.instance);
-  } catch (e) {
-    firebaseError = 'Firebase is not set up, so competitions use demo data. ($e)';
-    debugPrint(firebaseError);
-  }
+  final firebase = await FirebaseService.initialize();
 
-  final state = AppController(competitionRepository: competitionRepository, firebaseError: firebaseError);
+  final state = AppController(competitionRepository: firebase.competitionRepository, firebaseError: firebase.error);
   state.competitions.connect();
 
   runApp(ChangeNotifierProvider.value(value: state, child: const SamsApp()));

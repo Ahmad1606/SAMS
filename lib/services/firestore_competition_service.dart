@@ -4,17 +4,18 @@ import 'package:flutter/foundation.dart';
 import 'package:sams/model/models.dart';
 import 'package:sams/model/repository/competition_repository.dart';
 
-/// Cloud Firestore implementation of [CompetitionRepository].
+/// Firebase service for the Manage Entrepreneurship Competition module:
+/// the Cloud Firestore implementation of [CompetitionRepository].
 ///
 /// Collections
 /// * `competitions/{competitionId}`
 /// * `competition_entries/{competitionId}_{userId}`
 ///
 /// See FIREBASE_SETUP.md for the full data model and security rules.
-class FirestoreCompetitionRepository implements CompetitionRepository {
+class FirestoreCompetitionService implements CompetitionRepository {
   final FirebaseFirestore _fs;
 
-  FirestoreCompetitionRepository(this._fs);
+  FirestoreCompetitionService(this._fs);
 
   static const competitionsCollection = 'competitions';
   static const entriesCollection = 'competition_entries';

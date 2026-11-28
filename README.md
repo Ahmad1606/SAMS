@@ -78,7 +78,12 @@ The personal goal is 50 points per academic year. Faculty attainment is the facu
 +-----------------------------v-----------------------------+
 | 3. DATA LAYER                   lib/model                 |
 |    models (AppUser, Company, Competition, ...)            |
-|    model/repository: Firestore, in-memory store, seed data|
+|    model/repository: interface, in-memory store, seed data|
++-----------------------------+-----------------------------+
+                              | implemented by
++-----------------------------v-----------------------------+
+|    SERVICES                     lib/services              |
+|    Firebase start-up + Cloud Firestore storage            |
 +-----------------------------------------------------------+
      lib/core (config, theme, formatting, Result) is shared
 ```
@@ -87,6 +92,7 @@ Rules (checked automatically by `test/architecture_test.dart`):
 - A layer only imports the layers **below** it.
 - Screens never read the data store. They call controllers, for example `app.competitions.register(...)` or `app.userById(id)`.
 - `controller` and `model` contain no Flutter widgets.
+- All Firebase code is in `lib/services`. Screens, controllers and models never import Firebase; `main.dart` starts `FirebaseService` and passes the Firestore service to the controllers.
 
 ## Project structure
 
@@ -102,12 +108,14 @@ lib/
     app_controller.dart       root controller (wires the others, lookups for screens)
     user_controller.dart  company_controller.dart  competition_controller.dart
     kpi_controller.dart   bulletin_controller.dart notification_controller.dart
+  services/                   FIREBASE SERVICES
+    firebase_service.dart                  starts Firebase, creates the Firestore services
+    firestore_competition_service.dart     Cloud Firestore storage for competitions
   model/                      DATA LAYER
     user.dart company.dart competition.dart kpi.dart bulletin.dart notification.dart attachment.dart
     models.dart               exports all models
     repository/
-      competition_repository.dart            interface
-      firestore_competition_repository.dart  Cloud Firestore
+      competition_repository.dart            interface (implemented in lib/services)
       data_store.dart                        in-memory database (other modules)
       seed_data.dart                         demo data
 test/

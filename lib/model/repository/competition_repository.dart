@@ -2,7 +2,7 @@ import 'package:sams/model/models.dart';
 
 /// Storage for the Manage Entrepreneurship Competition module (SAMS-UC-200).
 ///
-/// The app talks to this interface only. [FirestoreCompetitionRepository]
+/// The app talks to this interface only. FirestoreCompetitionService
 /// stores the data in Cloud Firestore; tests use an in-memory fake.
 abstract class CompetitionRepository {
   /// Short label shown in the UI, e.g. "Firebase (sams-umpsa)".
