@@ -23,6 +23,12 @@ abstract class CompetitionRepository {
   /// Create a team registration. Fails if the user already registered.
   Future<void> createEntry(CompetitionEntry entry);
 
+  /// Save changes to a team registration (team name, members).
+  Future<void> updateEntry(CompetitionEntry entry);
+
+  /// Remove a team registration (the leader withdraws).
+  Future<void> deleteEntry(String entryId);
+
   /// Uploads the demo competitions when the database is still empty.
   /// Returns true when data was uploaded.
   Future<bool> seedIfEmpty(List<Competition> competitions, List<CompetitionEntry> entries);

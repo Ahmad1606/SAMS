@@ -86,7 +86,9 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
         if (c == null) continue;
         content.add(CompetitionCard(
           competition: c,
-          footer: Text('Team ${e.teamName}${e.members.isEmpty ? '' : ' + ${e.members.length} member(s)'}',
+          footer: Text(
+              'Team ${e.teamName}  |  ${e.members.length + 1} people  |  '
+              '${e.isLeader(user.id) ? 'You are the leader' : 'Leader: ${app.userById(e.userId)?.name ?? e.userId}'}',
               style: const TextStyle(fontSize: 12, color: AppColors.success)),
         ));
       }

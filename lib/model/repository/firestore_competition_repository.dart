@@ -62,6 +62,12 @@ class FirestoreCompetitionRepository implements CompetitionRepository {
       _entries.doc(entryDocId(e.competitionId, e.userId)).set(entryToMap(e));
 
   @override
+  Future<void> updateEntry(CompetitionEntry e) => _entries.doc(e.id).set(entryToMap(e));
+
+  @override
+  Future<void> deleteEntry(String entryId) => _entries.doc(entryId).delete();
+
+  @override
   Future<bool> seedIfEmpty(List<Competition> competitions, List<CompetitionEntry> entries) async {
     // Each step is labelled so an error says exactly what Firestore refused.
     final QuerySnapshot<Map<String, dynamic>> existing;
@@ -145,20 +151,20 @@ Competition competitionFromMap(String id, Map<String, dynamic> m) => Competition
 Map<String, dynamic> entryToMap(CompetitionEntry e) => {
       'competitionId': e.competitionId,
       'userId': e.userId,
-      'projectId': e.projectId,
       'teamName': e.teamName,
       'members': e.members,
       'registeredAt': Timestamp.fromDate(e.registeredAt),
+      if (e.updatedAt != null) 'updatedAt': Timestamp.fromDate(e.updatedAt!),
     };
 
 CompetitionEntry entryFromMap(String id, Map<String, dynamic> m) => CompetitionEntry(
       id: id,
       competitionId: m['competitionId'] as String,
       userId: m['userId'] as String,
-      projectId: m['projectId'] as String?,
       teamName: m['teamName'] as String? ?? '',
       members: _strings(m['members']),
       registeredAt: _date(m['registeredAt']),
+      updatedAt: m['updatedAt'] == null ? null : _date(m['updatedAt']),
     );
 
 DateTime _date(Object? v) {

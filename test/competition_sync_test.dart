@@ -58,6 +58,21 @@ class FakeCompetitionRepository implements CompetitionRepository {
   }
 
   @override
+  Future<void> updateEntry(CompetitionEntry e) async {
+    if (failWrites) throw Exception('offline');
+    if (!entries.containsKey(e.id)) throw Exception('not-found');
+    entries[e.id] = e;
+    _emit();
+  }
+
+  @override
+  Future<void> deleteEntry(String id) async {
+    if (failWrites) throw Exception('offline');
+    entries.remove(id);
+    _emit();
+  }
+
+  @override
   Future<bool> seedIfEmpty(List<Competition> cs, List<CompetitionEntry> es) async {
     if (failSeed) throw Exception('permission-denied');
     if (competitions.isNotEmpty) return false;
@@ -186,6 +201,39 @@ void main() {
     await svc.connect();
     await _settle();
     expect(svc.syncState, SyncState.online);
+  });
+
+  test('Leader edits and withdraws; changes are saved to the database', () async {
+    await svc.connect();
+    await _settle();
+    final c = db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+    expect((await svc.register('CB23002', c.id, teamName: 'Kuih', members: ['CB23001'])).ok, isTrue);
+    final id = '${c.id}_CB23002';
+
+    expect((await svc.updateEntry('CB23002', c.id, teamName: 'Kuih Raya', members: ['CB23050'])).ok, isTrue);
+    expect(repo.entries[id]!.teamName, 'Kuih Raya');
+    expect(repo.entries[id]!.members, ['CB23050']);
+    expect(repo.entries[id]!.updatedAt, isNotNull);
+
+    expect((await svc.withdraw('CB23002', c.id)).ok, isTrue);
+    expect(repo.entries.containsKey(id), isFalse);
+    await _settle();
+    expect(svc.hasJoined('CB23002', c.id), isFalse);
+  });
+
+  test('A refused edit or withdrawal leaves the team unchanged', () async {
+    await svc.connect();
+    await _settle();
+    final c = db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+    await svc.register('CB23002', c.id, teamName: 'Kuih', members: ['CB23001']);
+    repo.failWrites = true;
+    final r = await svc.updateEntry('CB23002', c.id, teamName: 'Other', members: []);
+    expect(r.ok, isFalse);
+    expect(r.message, contains('not saved'));
+    expect(svc.entryOf('CB23002', c.id)!.teamName, 'Kuih');
+    expect(notes.forUser('CB23001').any((n) => n.title == 'Removed from a team'), isFalse);
+    expect((await svc.withdraw('CB23002', c.id)).ok, isFalse);
+    expect(svc.hasJoined('CB23002', c.id), isTrue);
   });
 
   test('Without a repository the module runs offline', () async {

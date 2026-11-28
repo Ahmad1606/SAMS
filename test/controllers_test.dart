@@ -233,6 +233,92 @@ void main() {
       expect(twice.message, contains('already registered'));
     });
 
+    test('Every team member can see the team; joined list includes members', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih', members: ['CB23050']);
+      final asMember = c.competitions.entryOf('CB23050', food.id)!;
+      expect(asMember.teamName, 'Kuih');
+      expect(asMember.isLeader('CB23050'), isFalse);
+      expect(c.competitions.entriesOfUser('CB23050').map((e) => e.competitionId), contains(food.id));
+      expect(c.competitions.canEditEntry(asMember, 'CB23002'), isTrue);
+      expect(c.competitions.canEditEntry(asMember, 'CB23050'), isFalse);
+    });
+
+    test('Only the leader can edit or withdraw', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih', members: ['CB23050']);
+      final edit = await c.competitions.updateEntry('CB23050', food.id, teamName: 'Mine', members: []);
+      expect(edit.ok, isFalse);
+      expect(edit.message, contains('leader'));
+      final out = await c.competitions.withdraw('CB23050', food.id);
+      expect(out.ok, isFalse);
+      expect(c.competitions.hasJoined('CB23050', food.id), isTrue);
+    });
+
+    test('Leader renames, adds and removes members; people are notified', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih', members: ['CB23050', 'CB22107']);
+      final r = await c.competitions.updateEntry('CB23002', food.id, teamName: 'Kuih Raya', members: ['CB23050', 'CB23001']);
+      expect(r.ok, isTrue);
+      final e = c.competitions.entryOf('CB23002', food.id)!;
+      expect(e.teamName, 'Kuih Raya');
+      expect(e.members, ['CB23050', 'CB23001']);
+      expect(c.competitions.hasJoined('CB22107', food.id), isFalse); // removed, free to join another team
+      expect(c.notes.forUser('CB22107').any((n) => n.title == 'Removed from a team'), isTrue);
+      expect(c.notes.forUser('CB23001').any((n) => n.title == 'Added to a team'), isTrue);
+      expect(c.notes.forUser('CB23050').any((n) => n.title == 'Team updated'), isTrue);
+      // Removed member can now register their own team.
+      expect((await c.competitions.register('CB22107', food.id, teamName: 'Solar')).ok, isTrue);
+    });
+
+    test('Edit keeps the same team checks', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih', members: ['CB23050']);
+      await c.competitions.register('CB23001', food.id, teamName: 'Sewa', members: ['CB23012']);
+      // Keeping your own member is fine; taking someone from another team is not.
+      expect((await c.competitions.updateEntry('CB23002', food.id, teamName: 'Kuih', members: ['CB23050'])).ok, isTrue);
+      final taken = await c.competitions.updateEntry('CB23002', food.id, teamName: 'Kuih', members: ['CB23012']);
+      expect(taken.message, contains('already registered'));
+      expect((await c.competitions.updateEntry('CB23002', food.id, teamName: '', members: [])).ok, isFalse);
+      expect((await c.competitions.updateEntry('CB23002', food.id, teamName: 'x' * 101, members: [])).ok, isFalse);
+    });
+
+    test('Leader withdraws; members are notified and the leader may register again', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih', members: ['CB23050']);
+      expect((await c.competitions.withdraw('CB23002', food.id)).ok, isTrue);
+      expect(c.competitions.hasJoined('CB23002', food.id), isFalse);
+      expect(c.competitions.hasJoined('CB23050', food.id), isFalse);
+      expect(c.notes.forUser('CB23050').any((n) => n.title == 'Team withdrawn'), isTrue);
+      expect((await c.competitions.register('CB23002', food.id, teamName: 'Kuih 2')).ok, isTrue);
+    });
+
+    test('Team is locked after entries close', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih');
+      await c.competitions.setEntriesClosed('A0001', food.id, true);
+      final e = c.competitions.entryOf('CB23002', food.id)!;
+      expect(c.competitions.canEditEntry(e, 'CB23002'), isFalse);
+      expect((await c.competitions.updateEntry('CB23002', food.id, teamName: 'New', members: [])).message, contains('closed'));
+      expect((await c.competitions.withdraw('CB23002', food.id)).message, contains('closed'));
+    });
+
+    test('Coordinator sees teams with any member from the faculty', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      final memberFaculty = c.db.users['CB23050']!.faculty;
+      final leaderFaculty = c.db.users['CB23002']!.faculty;
+      await c.competitions.register('CB23002', food.id, teamName: 'Kuih', members: ['CB23050']);
+      expect(c.competitions.entriesOfFaculty(memberFaculty, food.id).length, 1);
+      expect(c.competitions.entriesOfFaculty(leaderFaculty, food.id).length, 1);
+    });
+
     test('Team size is limited', () async {
       final c = _Ctx();
       final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
