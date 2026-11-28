@@ -6,6 +6,7 @@ import 'package:sams/core/result.dart';
 import 'package:sams/core/theme.dart';
 import 'package:sams/model/models.dart';
 import 'package:sams/controller/app_controller.dart';
+import 'package:sams/controller/competition_controller.dart';
 import 'package:sams/screen/widgets/common.dart';
 import 'package:sams/screen/competition/competition_form_screen.dart';
 import 'package:sams/screen/competition/competition_widgets.dart';
@@ -104,9 +105,9 @@ class CompetitionDetailScreen extends StatelessWidget {
                           message: c.entriesClosed
                               ? 'Allow new registrations for ${c.name}?'
                               : 'Stop accepting registrations for ${c.name}?');
-                      if (ok && context.mounted) {
-                        showResult(context, svc.setEntriesClosed(user.id, c.id, !c.entriesClosed));
-                      }
+                      if (!ok || !context.mounted) return;
+                      final r = await svc.setEntriesClosed(user.id, c.id, !c.entriesClosed);
+                      if (context.mounted) showResult(context, r);
                     },
                     child: Text(c.entriesClosed ? 'Reopen entries' : 'Close entries'),
                   ),
@@ -214,6 +215,31 @@ class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
   final _members = TextEditingController();
   String? _projectId;
   String? _error;
+  bool _saving = false;
+
+  Future<void> _confirm() async {
+    final app = context.read<AppController>();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final r = await app.competitions.register(
+      app.me.id,
+      widget.competition.id,
+      teamName: _team.text,
+      projectId: _projectId,
+      members: _members.text.split(RegExp(r'[,\s]+')),
+    );
+    if (!mounted) return;
+    if (r.ok) {
+      Navigator.pop(context, r);
+    } else {
+      setState(() {
+        _saving = false;
+        _error = r.message;
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -260,27 +286,17 @@ class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
           TextField(
             controller: _members,
             textCapitalization: TextCapitalization.characters,
-            decoration: deco('Other members (matric nos.)', hint: 'CB23012, CB22107'),
+            decoration: deco('Other members (matric nos.)',
+                hint: 'CB23012, CB22107', helper: 'Up to ${CompetitionController.maxTeamSize - 1} people, separated by commas'),
           ),
           if (_error != null)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
           const SizedBox(height: 14),
           FilledButton(
-            onPressed: () {
-              final r = app.competitions.register(
-                user.id,
-                widget.competition.id,
-                teamName: _team.text,
-                projectId: _projectId,
-                members: _members.text.split(RegExp(r'[,\s]+')),
-              );
-              if (r.ok) {
-                Navigator.pop(context, r);
-              } else {
-                setState(() => _error = r.message);
-              }
-            },
-            child: const Text('Confirm registration'),
+            onPressed: _saving ? null : _confirm,
+            child: _saving
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Confirm registration'),
           ),
         ],
       ),

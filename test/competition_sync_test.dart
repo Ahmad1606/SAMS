@@ -16,6 +16,7 @@ class FakeCompetitionRepository implements CompetitionRepository {
   final _entryStream = StreamController<List<CompetitionEntry>>.broadcast();
   int _id = 0;
   bool failWrites = false;
+  bool failSeed = false;
 
   void _emit() {
     _competitionStream.add(competitions.values.toList());
@@ -58,6 +59,7 @@ class FakeCompetitionRepository implements CompetitionRepository {
 
   @override
   Future<bool> seedIfEmpty(List<Competition> cs, List<CompetitionEntry> es) async {
+    if (failSeed) throw Exception('permission-denied');
     if (competitions.isNotEmpty) return false;
     for (final c in cs) {
       competitions[c.id] = c;
@@ -83,11 +85,13 @@ void main() {
   late DataStore db;
   late FakeCompetitionRepository repo;
   late CompetitionController svc;
+  late NotificationController notes;
 
   setUp(() {
     db = DataStore.seeded();
     repo = FakeCompetitionRepository();
-    svc = CompetitionController(db, NotificationController(db, () {}), () {}, repository: repo);
+    notes = NotificationController(db, () {});
+    svc = CompetitionController(db, notes, () {}, repository: repo);
   });
 
   test('connect() seeds an empty database and goes online', () async {
@@ -112,9 +116,8 @@ void main() {
 
   test('REQ-201 create is saved to the database', () async {
     await svc.connect();
-    final r = svc.create('A0001', _draft());
+    final r = await svc.create('A0001', _draft());
     expect(r.ok, isTrue);
-    await _settle();
     expect(repo.competitions[r.message]?.name, 'Firebase Cup');
   });
 
@@ -122,9 +125,8 @@ void main() {
     await svc.connect();
     await _settle();
     final c = db.competitions.firstWhere((x) => x.name == 'Pitch@UMPSA Student Venture Day');
-    svc.update('A0001', c.id, CompetitionDraft.from(c)..prize = 'RM9,999');
-    svc.setEntriesClosed('A0001', c.id, true);
-    await _settle();
+    expect((await svc.update('A0001', c.id, CompetitionDraft.from(c)..prize = 'RM9,999')).ok, isTrue);
+    expect((await svc.setEntriesClosed('A0001', c.id, true)).ok, isTrue);
     expect(repo.competitions[c.id]!.prize, 'RM9,999');
     expect(repo.competitions[c.id]!.entriesClosed, isTrue);
   });
@@ -133,25 +135,62 @@ void main() {
     await svc.connect();
     await _settle();
     final c = db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
-    expect(svc.register('CB23002', c.id, teamName: 'Kuih').ok, isTrue);
-    await _settle();
+    expect((await svc.register('CB23002', c.id, teamName: 'Kuih')).ok, isTrue);
     expect(repo.entries.containsKey('${c.id}_CB23002'), isTrue);
-    expect(svc.register('CB23002', c.id, teamName: 'Kuih').ok, isFalse);
+    expect((await svc.register('CB23002', c.id, teamName: 'Kuih')).ok, isFalse);
   });
 
-  test('A failed write is reported in syncError', () async {
+  test('Registration refused by Firestore is NOT reported as confirmed', () async {
+    await svc.connect();
+    await _settle();
+    final c = db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+    repo.failWrites = true;
+    final r = await svc.register('CB23002', c.id, teamName: 'Kuih', members: ['CB23001']);
+    expect(r.ok, isFalse);
+    expect(r.message, contains('not saved'));
+    expect(svc.hasJoined('CB23002', c.id), isFalse);
+    expect(notes.forUser('CB23002').any((n) => n.title == 'Registration confirmed'), isFalse);
+    expect(notes.forUser('CB23001').any((n) => n.title == 'Added to a team'), isFalse);
+  });
+
+  test('A refused update is rolled back', () async {
+    await svc.connect();
+    await _settle();
+    final c = db.competitions.firstWhere((x) => x.name == 'Pitch@UMPSA Student Venture Day');
+    final oldPrize = c.prize;
+    repo.failWrites = true;
+    expect((await svc.update('A0001', c.id, CompetitionDraft.from(c)..prize = 'RM1')).ok, isFalse);
+    expect(c.prize, oldPrize);
+    expect((await svc.setEntriesClosed('A0001', c.id, true)).ok, isFalse);
+    expect(c.entriesClosed, isFalse);
+  });
+
+  test('A save error stays visible until the next successful save', () async {
     await svc.connect();
     await _settle();
     repo.failWrites = true;
-    svc.create('A0001', _draft());
-    await _settle();
-    expect(svc.syncState, SyncState.error);
-    expect(svc.syncError, contains('Could not save'));
+    expect((await svc.create('A0001', _draft())).ok, isFalse);
+    expect(svc.saveError, contains('refused'));
+    await _settle(); // live updates must not hide it
+    expect(svc.saveError, isNotNull);
+    repo.failWrites = false;
+    expect((await svc.create('A0001', _draft()..name = 'Second Cup')).ok, isTrue);
+    expect(svc.saveError, isNull);
   });
 
-  test('Without a repository the module runs offline', () {
+  test('Retry: connect() can be called again after a failed connection', () async {
+    repo.failSeed = true;
+    await svc.connect();
+    expect(svc.syncState, SyncState.error);
+    repo.failSeed = false;
+    await svc.connect();
+    await _settle();
+    expect(svc.syncState, SyncState.online);
+  });
+
+  test('Without a repository the module runs offline', () async {
     final offline = CompetitionController(db, NotificationController(db, () {}), () {});
     expect(offline.syncState, SyncState.offline);
-    expect(offline.create('A0001', _draft()).ok, isTrue);
+    expect((await offline.create('A0001', _draft())).ok, isTrue);
   });
 }

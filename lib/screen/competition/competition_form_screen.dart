@@ -7,6 +7,7 @@ import 'package:sams/core/result.dart';
 import 'package:sams/core/theme.dart';
 import 'package:sams/model/models.dart';
 import 'package:sams/controller/app_controller.dart';
+import 'package:sams/controller/competition_controller.dart';
 import 'package:sams/screen/widgets/common.dart';
 
 /// New / edit competition (REQ-201, 203, 204; UC-200 A1, A4).
@@ -25,6 +26,7 @@ class _CompetitionFormScreenState extends State<CompetitionFormScreen> {
   final _prize = TextEditingController();
   final _description = TextEditingController();
   String? _error;
+  bool _saving = false;
 
   bool get _editing => widget.competitionId != null;
 
@@ -50,11 +52,14 @@ class _CompetitionFormScreenState extends State<CompetitionFormScreen> {
 
   Future<void> _pickDate(bool deadline) async {
     final now = DateTime.now();
-    final initial = (deadline ? _d.entryDeadline : _d.eventDate) ?? now.add(const Duration(days: 14));
+    // New competitions can't start with a deadline in the past (validated too).
+    final first = _editing ? DateTime(now.year - 1) : DateTime(now.year, now.month, now.day);
+    var initial = (deadline ? _d.entryDeadline : _d.eventDate) ?? now.add(const Duration(days: 14));
+    if (initial.isBefore(first)) initial = first;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(now.year - 1),
+      firstDate: first,
       lastDate: DateTime(now.year + 3),
     );
     if (picked == null || !mounted) return;
@@ -67,18 +72,26 @@ class _CompetitionFormScreenState extends State<CompetitionFormScreen> {
     });
   }
 
-  void _save() {
+  Future<void> _save() async {
     final app = context.read<AppController>();
     _d
       ..name = _name.text
       ..organizer = _organizer.text
       ..prize = _prize.text
       ..description = _description.text;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     final r = _editing
-        ? app.competitions.update(app.me.id, widget.competitionId!, _d)
-        : app.competitions.create(app.me.id, _d);
+        ? await app.competitions.update(app.me.id, widget.competitionId!, _d)
+        : await app.competitions.create(app.me.id, _d);
+    if (!mounted) return;
     if (!r.ok) {
-      setState(() => _error = r.message);
+      setState(() {
+        _saving = false;
+        _error = r.message;
+      });
       return;
     }
     showResult(context, Result.ok(_editing ? 'Competition updated.' : 'Competition saved.'));
@@ -93,7 +106,11 @@ class _CompetitionFormScreenState extends State<CompetitionFormScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: _name, decoration: deco('Name *')),
+          TextField(
+            controller: _name,
+            maxLength: CompetitionController.maxNameLength,
+            decoration: deco('Name *'),
+          ),
           const SizedBox(height: 12),
           TextField(controller: _organizer, decoration: deco('Organizer *')),
           const SizedBox(height: 12),
@@ -114,7 +131,12 @@ class _CompetitionFormScreenState extends State<CompetitionFormScreen> {
           const SizedBox(height: 12),
           TextField(controller: _prize, decoration: deco('Prize / reward *', hint: 'RM5,000 + mentorship')),
           const SizedBox(height: 12),
-          TextField(controller: _description, maxLines: 4, decoration: deco('Description *')),
+          TextField(
+            controller: _description,
+            maxLines: 4,
+            maxLength: CompetitionController.maxDescriptionLength,
+            decoration: deco('Description *'),
+          ),
           const SizedBox(height: 12),
           DropdownButtonFormField<Eligibility>(
             value: _d.eligibility,
@@ -134,8 +156,10 @@ class _CompetitionFormScreenState extends State<CompetitionFormScreen> {
           if (_error != null) NoticeBanner(icon: Icons.error_outline, color: AppColors.danger, message: _error!),
           FilledButton(
             style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-            onPressed: _save,
-            child: Text(_editing ? 'Save changes' : 'Save competition'),
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text(_editing ? 'Save changes' : 'Save competition'),
           ),
         ],
       ),

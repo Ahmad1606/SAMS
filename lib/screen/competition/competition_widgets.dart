@@ -93,13 +93,34 @@ class CompetitionCard extends StatelessWidget {
   }
 }
 
-/// Shows where competition data comes from: live Firebase or demo data.
+/// Shows where competition data comes from (live Firebase or demo data),
+/// a Retry button when the connection fails, and the last refused save.
 class CloudStatusBanner extends StatelessWidget {
   const CloudStatusBanner({super.key});
 
   @override
   Widget build(BuildContext context) {
     final svc = context.watch<AppController>().competitions;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _status(svc),
+        if (svc.saveError != null)
+          NoticeBanner(
+            icon: Icons.error_outline,
+            color: AppColors.danger,
+            message: svc.saveError!,
+            action: IconButton(
+              tooltip: 'Dismiss',
+              icon: const Icon(Icons.close, size: 18, color: AppColors.danger),
+              onPressed: svc.clearSaveError,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _status(CompetitionController svc) {
     final label = svc.repository?.label ?? 'Firebase';
     switch (svc.syncState) {
       case SyncState.online:
@@ -131,6 +152,8 @@ class CloudStatusBanner extends StatelessWidget {
           icon: Icons.cloud_off_outlined,
           color: AppColors.warning,
           message: svc.syncError ?? 'Firebase error.',
+          // Retry only helps when Firebase is configured.
+          action: svc.isCloud ? TextButton(onPressed: svc.connect, child: const Text('Retry')) : null,
         );
     }
   }

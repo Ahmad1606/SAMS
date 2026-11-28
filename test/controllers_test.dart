@@ -144,17 +144,37 @@ void main() {
       ..tags = ['Food']
       ..prize = 'RM1,000';
 
-    test('REQ-201/204 create with validation (A1)', () {
+    test('REQ-201/204 create with validation (A1)', () async {
       final c = _Ctx();
-      expect(c.competitions.create('A0001', draft()..prize = '').ok, isFalse);
-      expect(c.competitions.create('CB23001', draft()).ok, isFalse); // not admin
-      expect(c.competitions.create('A0001', draft()).ok, isTrue);
+      expect((await c.competitions.create('A0001', draft()..prize = '')).ok, isFalse);
+      expect((await c.competitions.create('CB23001', draft())).ok, isFalse); // not admin
+      expect((await c.competitions.create('A0001', draft())).ok, isTrue);
     });
 
-    test('REQ-203 update competition', () {
+    test('New competition cannot have a past deadline; old ones can still be edited', () async {
+      final c = _Ctx();
+      final past = draft()
+        ..entryDeadline = DateTime.now().subtract(const Duration(days: 1))
+        ..eventDate = DateTime.now().add(const Duration(days: 5));
+      final r = await c.competitions.create('A0001', past);
+      expect(r.ok, isFalse);
+      expect(r.message, contains('past'));
+      final closed = c.db.competitions.firstWhere((x) => x.name == 'FinTech Youth Pitch'); // deadline passed
+      expect((await c.competitions.update('A0001', closed.id, CompetitionDraft.from(closed)..prize = 'USD 3,000')).ok, isTrue);
+    });
+
+    test('Length limits match firestore.rules', () async {
+      final c = _Ctx();
+      expect((await c.competitions.create('A0001', draft()..name = 'x' * 151)).message, contains('150'));
+      expect((await c.competitions.create('A0001', draft()..description = 'x' * 5001)).message, contains('5000'));
+      expect((await c.competitions.create('A0001', draft()..tags = List.generate(21, (i) => 'T$i'))).message, contains('20'));
+      expect((await c.competitions.create('A0001', draft()..name = 'x' * 150)).ok, isTrue);
+    });
+
+    test('REQ-203 update competition', () async {
       final c = _Ctx();
       final comp = c.db.competitions.first;
-      expect(c.competitions.update('A0001', comp.id, CompetitionDraft.from(comp)..prize = 'RM9').ok, isTrue);
+      expect((await c.competitions.update('A0001', comp.id, CompetitionDraft.from(comp)..prize = 'RM9')).ok, isTrue);
       expect(comp.prize, 'RM9');
     });
 
@@ -177,14 +197,49 @@ void main() {
       expect(staffRecs, isNot(contains('National Varsity Hackpreneur 2026'))); // students only
     });
 
-    test('Register team once, only when open', () {
+    test('REQ-207 match % is the share of the competition tags matched', () {
+      final c = _Ctx();
+      final pitch = c.db.competitions.firstWhere((x) => x.name == 'Pitch@UMPSA Student Venture Day'); // 5 tags
+      // One interest, no project: 1 of 5 tags = 20% (was 100% before the fix).
+      expect(c.competitions.match(pitch, interests: {'Food'}, projects: const []).matchPercent, 20);
+      // Ahmad: 3 of 5 tags (60% x 0.6) + matching project (0.4) = 76%.
+      final ahmad = c.db.users['CB23001']!;
+      expect(c.competitions.match(pitch, interests: ahmad.interests.toSet(), projects: ahmad.projects).matchPercent, 76);
+    });
+
+    test('Register team once, only when open', () async {
       final c = _Ctx();
       final comp = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
-      expect(c.competitions.register('CB23002', comp.id, teamName: '').ok, isFalse);
-      expect(c.competitions.register('CB23002', comp.id, teamName: 'Kuih').ok, isTrue);
-      expect(c.competitions.register('CB23002', comp.id, teamName: 'Kuih').ok, isFalse);
+      expect((await c.competitions.register('CB23002', comp.id, teamName: '')).ok, isFalse);
+      expect((await c.competitions.register('CB23002', comp.id, teamName: 'Kuih')).ok, isTrue);
+      expect((await c.competitions.register('CB23002', comp.id, teamName: 'Kuih')).ok, isFalse);
       final closed = c.db.competitions.firstWhere((x) => x.name == 'FinTech Youth Pitch');
-      expect(c.competitions.register('CB23002', closed.id, teamName: 'X').ok, isFalse);
+      expect((await c.competitions.register('CB23002', closed.id, teamName: 'X')).ok, isFalse);
+    });
+
+    test('Team members must exist, be eligible and not be in another team', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      final hack = c.db.competitions.firstWhere((x) => x.name == 'National Varsity Hackpreneur 2026'); // students only
+
+      final unknown = await c.competitions.register('CB23002', food.id, teamName: 'A', members: ['XYZ123']);
+      expect(unknown.message, contains('Unknown'));
+
+      final staff = await c.competitions.register('CB23002', hack.id, teamName: 'B', members: ['S04117']);
+      expect(staff.message, contains('not eligible'));
+
+      expect((await c.competitions.register('CB23001', food.id, teamName: 'C', members: ['CB23012'])).ok, isTrue);
+      final twice = await c.competitions.register('CB23050', food.id, teamName: 'D', members: ['CB23012']);
+      expect(twice.message, contains('already registered'));
+    });
+
+    test('Team size is limited', () async {
+      final c = _Ctx();
+      final food = c.db.competitions.firstWhere((x) => x.name == 'Pantai Timur Food Business Plan');
+      final r = await c.competitions.register('CB23002', food.id,
+          teamName: 'Big', members: ['CB23001', 'CB23012', 'CB22107', 'CB23050', 'S04117']);
+      expect(r.ok, isFalse);
+      expect(r.message, contains('at most'));
     });
   });
 
