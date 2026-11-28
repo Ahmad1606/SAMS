@@ -3,14 +3,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'core/config.dart';
-import 'core/theme.dart';
-import 'data/competition_repository.dart';
-import 'data/firestore_competition_repository.dart';
-import 'firebase_options.dart';
-import 'screens/auth/login_screen.dart';
-import 'screens/shell/role_shell.dart';
-import 'state/app_state.dart';
+import 'package:sams/core/config.dart';
+import 'package:sams/core/theme.dart';
+import 'package:sams/model/repository/competition_repository.dart';
+import 'package:sams/model/repository/firestore_competition_repository.dart';
+import 'package:sams/firebase_options.dart';
+import 'package:sams/screen/auth/login_screen.dart';
+import 'package:sams/screen/shell/role_shell.dart';
+import 'package:sams/controller/app_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +27,7 @@ Future<void> main() async {
     debugPrint(firebaseError);
   }
 
-  final state = AppState(competitionRepository: competitionRepository, firebaseError: firebaseError);
+  final state = AppController(competitionRepository: competitionRepository, firebaseError: firebaseError);
   state.competitions.connect();
 
   runApp(ChangeNotifierProvider.value(value: state, child: const SamsApp()));
@@ -38,7 +38,7 @@ class SamsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final userId = context.select<AppState, String?>((s) => s.currentUser?.id);
+    final userId = context.select<AppController, String?>((s) => s.currentUser?.id);
     return MaterialApp(
       title: '${AppConfig.appName} - ${AppConfig.brand}',
       debugShowCheckedModeBanner: false,

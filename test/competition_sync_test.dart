@@ -3,11 +3,11 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sams/data/competition_repository.dart';
-import 'package:sams/data/data_store.dart';
-import 'package:sams/models/models.dart';
-import 'package:sams/services/competition_service.dart';
-import 'package:sams/services/notification_service.dart';
+import 'package:sams/model/repository/competition_repository.dart';
+import 'package:sams/model/repository/data_store.dart';
+import 'package:sams/model/models.dart';
+import 'package:sams/controller/competition_controller.dart';
+import 'package:sams/controller/notification_controller.dart';
 
 class FakeCompetitionRepository implements CompetitionRepository {
   final competitions = <String, Competition>{};
@@ -82,12 +82,12 @@ Future<void> _settle() => Future<void>.delayed(Duration.zero);
 void main() {
   late DataStore db;
   late FakeCompetitionRepository repo;
-  late CompetitionService svc;
+  late CompetitionController svc;
 
   setUp(() {
     db = DataStore.seeded();
     repo = FakeCompetitionRepository();
-    svc = CompetitionService(db, NotificationService(db, () {}), () {}, repository: repo);
+    svc = CompetitionController(db, NotificationController(db, () {}), () {}, repository: repo);
   });
 
   test('connect() seeds an empty database and goes online', () async {
@@ -150,7 +150,7 @@ void main() {
   });
 
   test('Without a repository the module runs offline', () {
-    final offline = CompetitionService(db, NotificationService(db, () {}), () {});
+    final offline = CompetitionController(db, NotificationController(db, () {}), () {});
     expect(offline.syncState, SyncState.offline);
     expect(offline.create('A0001', _draft()).ok, isTrue);
   });
