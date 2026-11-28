@@ -136,11 +136,11 @@ for writes to `competitions`.
 
 | File | Role |
 |---|---|
-| `lib/data/competition_repository.dart` | Interface: what the module needs from a database |
-| `lib/data/firestore_competition_repository.dart` | Firestore implementation and the field mapping above |
-| `lib/services/competition_service.dart` | Business rules (REQ-201..209); saves changes and listens for live updates |
+| `lib/model/repository/competition_repository.dart` | Data layer: interface for what the module needs from a database |
+| `lib/model/repository/firestore_competition_repository.dart` | Data layer: Firestore implementation and the field mapping above |
+| `lib/controller/competition_controller.dart` | Business logic layer: rules (REQ-201..209); saves changes and listens for live updates |
 | `lib/main.dart` | Starts Firebase; falls back to demo data if Firebase isn't configured |
-| `lib/screens/competition/competition_widgets.dart` | `CloudStatusBanner`: Live / Connecting / Demo mode / Error |
+| `lib/screen/competition/competition_widgets.dart` | Application layer: `CloudStatusBanner` shows Live / Connecting / Demo mode / Error |
 | `test/competition_sync_test.dart` | Tests the sync with a fake database (no internet needed) |
 | `firestore.rules` | Security rules (paste into the console or `firebase deploy --only firestore:rules`) |
 

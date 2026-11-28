@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sams/main.dart';
-import 'package:sams/models/models.dart';
-import 'package:sams/state/app_state.dart';
+import 'package:sams/model/models.dart';
+import 'package:sams/controller/app_controller.dart';
 
 void main() {
   testWidgets('Login page shows and each role reaches its home tabs', (tester) async {
-    final state = AppState();
+    final state = AppController();
     await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const SamsApp()));
     expect(find.text('Sign in'), findsOneWidget);
 
