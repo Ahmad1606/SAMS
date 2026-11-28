@@ -35,23 +35,43 @@ class CompetitionController {
 
   SyncState _syncState;
   String? _syncError;
+  String? _saveError;
   StreamSubscription<List<Competition>>? _competitionSub;
   StreamSubscription<List<CompetitionEntry>>? _entrySub;
+
+  /// How long to wait for Firestore to confirm a save.
+  static const saveTimeout = Duration(seconds: 15);
+
+  // Limits shared with firestore.rules (fix: app checks = database checks).
+  static const maxNameLength = 150;
+  static const maxDescriptionLength = 5000;
+  static const maxTags = 20;
+  static const maxTeamSize = 5;
 
   CompetitionController(this.db, this.notifier, this._changed, {this.repository, String? initialError})
       : _syncState = initialError != null ? SyncState.error : SyncState.offline,
         _syncError = initialError;
 
   SyncState get syncState => _syncState;
+
+  /// Connection problem (Firebase not set up, rules blocking reads, ...).
   String? get syncError => _syncError;
+
+  /// Last save that Firestore refused. Stays visible until dismissed or
+  /// until the next successful save.
+  String? get saveError => _saveError;
+
   bool get isCloud => repository != null;
 
   // ------------------------------------------------------------- sync
   /// Uploads the demo competitions if the database is empty, then listens
   /// to Firestore so the local lists always mirror the database.
+  /// Safe to call again (the "Retry" button on the status banner).
   Future<void> connect() async {
     final repo = repository;
     if (repo == null) return;
+    await _competitionSub?.cancel();
+    await _entrySub?.cancel();
     _setSync(SyncState.connecting);
     try {
       await repo.seedIfEmpty([...db.competitions], [...db.entries]);
@@ -78,17 +98,37 @@ class CompetitionController {
     await _entrySub?.cancel();
   }
 
+  void clearSaveError() {
+    _saveError = null;
+    _changed();
+  }
+
   void _setSync(SyncState state, [String? error]) {
     _syncState = state;
     _syncError = error;
     _changed();
   }
 
-  /// Saves to Firestore in the background; a failure is shown in the UI.
-  void _persist(Future<void> Function(CompetitionRepository repo) write) {
+  /// Saves to Firestore and WAITS for the answer, so the user is only told
+  /// "saved" when the database really accepted it. Returns an error message,
+  /// or null on success (or when running offline on demo data).
+  Future<String?> _save(Future<void> Function(CompetitionRepository repo) write) async {
     final repo = repository;
-    if (repo == null) return;
-    write(repo).catchError((Object e) => _setSync(SyncState.error, 'Could not save to Firestore: $e'));
+    if (repo == null) return null;
+    try {
+      await write(repo).timeout(saveTimeout);
+      if (_saveError != null) {
+        _saveError = null;
+        _changed();
+      }
+      return null;
+    } on TimeoutException {
+      _saveError = 'Firestore did not answer in time. Check your internet connection and try again.';
+    } catch (e) {
+      _saveError = 'Firestore refused the save: $e';
+    }
+    _changed();
+    return _saveError;
   }
 
   // ------------------------------------------------------- availability
@@ -144,10 +184,12 @@ class CompetitionController {
   }
 
   /// Match score: 60% weight on interests, 40% on the best-matching project.
+  /// The interest part is the share of the competition's tags that the user
+  /// is interested in (e.g. 3 of 5 tags = 60%).
   Recommendation match(Competition c, {required Set<String> interests, required List<Project> projects}) {
     final tags = c.tags.toSet();
     final interestHits = tags.intersection(interests);
-    final interestScore = interests.isEmpty ? 0.0 : interestHits.length / (interests.length < tags.length ? interests.length : tags.length);
+    final interestScore = tags.isEmpty ? 0.0 : interestHits.length / tags.length;
 
     Project? best;
     for (final p in projects) {
@@ -197,22 +239,36 @@ class CompetitionController {
 
   // ------------------------------------------------------------ admin
   /// UC-200 A1: validation of competition information.
-  String? validate(CompetitionDraft d) {
-    if (d.name.trim().isEmpty) return 'Competition name is required.';
+  /// [isNew] also requires the entry deadline to be today or later.
+  String? validate(CompetitionDraft d, {bool isNew = false, DateTime? now}) {
+    final name = d.name.trim();
+    final description = d.description.trim();
+    if (name.isEmpty) return 'Competition name is required.';
+    if (name.length > maxNameLength) return 'Competition name must be at most $maxNameLength characters.';
     if (d.organizer.trim().isEmpty) return 'Organizer is required.';
-    if (d.description.trim().isEmpty) return 'Description is required.';
+    if (description.isEmpty) return 'Description is required.';
+    if (description.length > maxDescriptionLength) {
+      return 'Description must be at most $maxDescriptionLength characters.';
+    }
     if (d.entryDeadline == null) return 'Entry deadline is required.';
     if (d.eventDate == null) return 'Event date is required.';
+    if (isNew) {
+      final t = now ?? DateTime.now();
+      final today = DateTime(t.year, t.month, t.day);
+      final deadline = DateTime(d.entryDeadline!.year, d.entryDeadline!.month, d.entryDeadline!.day);
+      if (deadline.isBefore(today)) return 'Entry deadline cannot be in the past.';
+    }
     if (d.eventDate!.isBefore(d.entryDeadline!)) return 'Event date cannot be before the entry deadline.';
     if (d.tags.isEmpty) return 'Add at least one tag so the competition can be recommended.';
+    if (d.tags.length > maxTags) return 'Use at most $maxTags tags.';
     if (d.prize.trim().isEmpty) return 'Prize / reward is required.';
     return null;
   }
 
-  /// SAMS-REQ-201 / 204
-  Result create(String adminId, CompetitionDraft d) {
+  /// SAMS-REQ-201 / 204. Waits for Firestore before reporting success.
+  Future<Result> create(String adminId, CompetitionDraft d) async {
     if (!_isAdmin(adminId)) return const Result.fail('Only the PUPUK Administrator can create competitions.');
-    final error = validate(d);
+    final error = validate(d, isNew: true);
     if (error != null) return Result.fail(error);
     final now = DateTime.now();
     final c = Competition(
@@ -229,53 +285,87 @@ class CompetitionController {
       faculties: [...d.faculties],
       createdAt: now,
     );
-    db.competitions.add(c);
-    _persist((r) => r.saveCompetition(c));
+    final saveError = await _save((r) => r.saveCompetition(c));
+    if (saveError != null) return Result.fail(saveError);
+    if (db.competitionById(c.id) == null) db.competitions.add(c); // the live snapshot may have added it already
     _notifyMatches(c);
     _changed();
     return Result.ok(c.id);
   }
 
-  /// SAMS-REQ-203 (UC-200 A4)
-  Result update(String adminId, String competitionId, CompetitionDraft d) {
+  /// SAMS-REQ-203 (UC-200 A4). On a failed save the old values are restored.
+  Future<Result> update(String adminId, String competitionId, CompetitionDraft d) async {
     if (!_isAdmin(adminId)) return const Result.fail('Only the PUPUK Administrator can update competitions.');
     final c = db.competitionById(competitionId);
     if (c == null) return const Result.fail('Competition not found.');
     final error = validate(d);
     if (error != null) return Result.fail(error);
-    c
-      ..name = d.name.trim()
-      ..organizer = d.organizer.trim()
-      ..description = d.description.trim()
-      ..level = d.level
-      ..entryDeadline = d.entryDeadline!
-      ..eventDate = d.eventDate!
-      ..tags = [...d.tags]
-      ..prize = d.prize.trim()
-      ..eligibility = d.eligibility
-      ..faculties = [...d.faculties]
-      ..updatedAt = DateTime.now();
-    _persist((r) => r.saveCompetition(c));
+    final before = CompetitionDraft.from(c);
+    final beforeUpdated = c.updatedAt;
+    _apply(c, d);
+    c.updatedAt = DateTime.now();
+    final saveError = await _save((r) => r.saveCompetition(c));
+    if (saveError != null) {
+      _apply(c, before);
+      c.updatedAt = beforeUpdated;
+      _changed();
+      return Result.fail(saveError);
+    }
     _changed();
     return const Result.ok('Competition updated.');
   }
 
-  Result setEntriesClosed(String adminId, String competitionId, bool closed) {
+  Future<Result> setEntriesClosed(String adminId, String competitionId, bool closed) async {
     if (!_isAdmin(adminId)) return const Result.fail('Only the PUPUK Administrator can change entries.');
     final c = db.competitionById(competitionId);
     if (c == null) return const Result.fail('Competition not found.');
+    final beforeClosed = c.entriesClosed;
+    final beforeUpdated = c.updatedAt;
     c
       ..entriesClosed = closed
       ..updatedAt = DateTime.now();
-    _persist((r) => r.saveCompetition(c));
+    final saveError = await _save((r) => r.saveCompetition(c));
+    if (saveError != null) {
+      c
+        ..entriesClosed = beforeClosed
+        ..updatedAt = beforeUpdated;
+      _changed();
+      return Result.fail(saveError);
+    }
     _changed();
     return Result.ok(closed ? 'Entries closed.' : 'Entries reopened.');
   }
 
+  void _apply(Competition c, CompetitionDraft d) => c
+    ..name = d.name.trim()
+    ..organizer = d.organizer.trim()
+    ..description = d.description.trim()
+    ..level = d.level
+    ..entryDeadline = d.entryDeadline!
+    ..eventDate = d.eventDate!
+    ..tags = [...d.tags]
+    ..prize = d.prize.trim()
+    ..eligibility = d.eligibility
+    ..faculties = [...d.faculties];
+
   // ------------------------------------------------------ registration
+  /// Checks the team before anything is saved. Returns an error or null.
+  String? validateTeam(String leaderId, Competition c, List<String> memberIds) {
+    if (memberIds.length + 1 > maxTeamSize) return 'A team can have at most $maxTeamSize people (including you).';
+    for (final id in memberIds) {
+      final m = db.users[id];
+      if (m == null || !m.active) return 'Unknown matric / staff number: $id.';
+      if (!m.isMember) return '$id is not a student or staff member.';
+      if (!isEligible(c, m)) return '${m.name} ($id) is not eligible for this competition.';
+      if (hasJoined(id, c.id)) return '${m.name} ($id) is already registered in another team for this competition.';
+    }
+    return null;
+  }
+
   /// Wireframe "Student or Staff submit registration on the competition".
-  Result register(String userId, String competitionId,
-      {required String teamName, String? projectId, List<String> members = const []}) {
+  /// Only reports success (and notifies teammates) after Firestore accepts it.
+  Future<Result> register(String userId, String competitionId,
+      {required String teamName, String? projectId, List<String> members = const []}) async {
     final u = db.users[userId];
     final c = db.competitionById(competitionId);
     if (u == null || c == null) return const Result.fail('Competition not found.');
@@ -285,6 +375,9 @@ class CompetitionController {
     if (hasJoined(userId, competitionId)) return const Result.fail('You have already registered for this competition.');
     if (teamName.trim().isEmpty) return const Result.fail('Team name is required.');
     final cleaned = members.map((m) => m.trim().toUpperCase()).where((m) => m.isNotEmpty && m != userId).toSet().toList();
+    final teamError = validateTeam(userId, c, cleaned);
+    if (teamError != null) return Result.fail(teamError);
+
     final entry = CompetitionEntry(
       id: entryDocId(competitionId, userId),
       competitionId: competitionId,
@@ -294,8 +387,10 @@ class CompetitionController {
       members: cleaned,
       registeredAt: DateTime.now(),
     );
-    db.entries.add(entry);
-    _persist((r) => r.createEntry(entry));
+    final saveError = await _save((r) => r.createEntry(entry));
+    if (saveError != null) return Result.fail('Registration was not saved. $saveError');
+    if (!db.entries.any((e) => e.id == entry.id)) db.entries.add(entry); // snapshot may have added it already
+
     notifier.send(userId, 'Registration confirmed', 'Team ${teamName.trim()} is registered for ${c.name}.',
         type: NotifType.success);
     for (final m in cleaned) {
