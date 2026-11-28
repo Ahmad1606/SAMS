@@ -75,14 +75,16 @@ class Competition {
 }
 
 /// Team registration for a competition (wireframe "Register team").
+/// A team registration. [userId] is the team leader; [members] are the other
+/// people in the team (matric / staff numbers).
 class CompetitionEntry {
   final String id;
   final String competitionId;
   final String userId;
-  final String? projectId;
   final String teamName;
   final List<String> members;
   final DateTime registeredAt;
+  final DateTime? updatedAt;
 
   const CompetitionEntry({
     required this.id,
@@ -91,8 +93,24 @@ class CompetitionEntry {
     required this.teamName,
     required this.members,
     required this.registeredAt,
-    this.projectId,
+    this.updatedAt,
   });
+
+  String get leaderId => userId;
+
+  bool isLeader(String id) => userId == id;
+
+  bool includes(String id) => userId == id || members.contains(id);
+
+  CompetitionEntry copyWith({String? teamName, List<String>? members, DateTime? updatedAt}) => CompetitionEntry(
+        id: id,
+        competitionId: competitionId,
+        userId: userId,
+        teamName: teamName ?? this.teamName,
+        members: members ?? this.members,
+        registeredAt: registeredAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
 }
 
 /// Editable competition form data (REQ-204).

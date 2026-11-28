@@ -46,6 +46,7 @@ class CompetitionController {
   static const maxNameLength = 150;
   static const maxDescriptionLength = 5000;
   static const maxTags = 20;
+  static const maxTeamNameLength = 100;
   static const maxTeamSize = 5;
 
   CompetitionController(this.db, this.notifier, this._changed, {this.repository, String? initialError})
@@ -232,9 +233,21 @@ class CompetitionController {
   bool hasJoined(String userId, String competitionId) =>
       entriesOfUser(userId).any((e) => e.competitionId == competitionId);
 
-  /// Faculty Coordinator monitoring: entries by members of the faculty.
+  /// The team [userId] belongs to in a competition (as leader or member).
+  CompetitionEntry? entryOf(String userId, String competitionId) =>
+      entriesOfUser(userId).where((e) => e.competitionId == competitionId).firstOrNull;
+
+  /// Only the team leader can change or withdraw an entry, and only while
+  /// the competition is still accepting entries.
+  bool canEditEntry(CompetitionEntry e, String userId, {DateTime? now}) {
+    final c = db.competitionById(e.competitionId);
+    return c != null && e.isLeader(userId) && isOpen(c, now: now);
+  }
+
+  /// Faculty Coordinator monitoring: teams with at least one person
+  /// (leader or member) from the faculty.
   List<CompetitionEntry> entriesOfFaculty(String faculty, String competitionId) => entriesFor(competitionId)
-      .where((e) => db.users[e.userId]?.faculty == faculty)
+      .where((e) => [e.userId, ...e.members].any((id) => db.users[id]?.faculty == faculty))
       .toList();
 
   // ------------------------------------------------------------ admin
@@ -350,22 +363,33 @@ class CompetitionController {
 
   // ------------------------------------------------------ registration
   /// Checks the team before anything is saved. Returns an error or null.
-  String? validateTeam(String leaderId, Competition c, List<String> memberIds) {
-    if (memberIds.length + 1 > maxTeamSize) return 'A team can have at most $maxTeamSize people (including you).';
+  /// [ignoreEntryId] is the team being edited, so its own members are not
+  /// reported as "already registered".
+  String? validateTeam(String leaderId, Competition c, List<String> memberIds, {String? ignoreEntryId}) {
+    if (memberIds.length + 1 > maxTeamSize) return 'A team can have at most $maxTeamSize people (including the leader).';
     for (final id in memberIds) {
       final m = db.users[id];
       if (m == null || !m.active) return 'Unknown matric / staff number: $id.';
       if (!m.isMember) return '$id is not a student or staff member.';
       if (!isEligible(c, m)) return '${m.name} ($id) is not eligible for this competition.';
-      if (hasJoined(id, c.id)) return '${m.name} ($id) is already registered in another team for this competition.';
+      final other = entryOf(id, c.id);
+      if (other != null && other.id != ignoreEntryId) {
+        return '${m.name} ($id) is already registered in another team for this competition.';
+      }
     }
     return null;
   }
 
+  /// Matric / staff numbers typed by the user: trimmed, upper case, no
+  /// blanks, no duplicates and without the leader.
+  static List<String> cleanMembers(String leaderId, List<String> raw) =>
+      raw.map((m) => m.trim().toUpperCase()).where((m) => m.isNotEmpty && m != leaderId).toSet().toList();
+
   /// Wireframe "Student or Staff submit registration on the competition".
-  /// Only reports success (and notifies teammates) after Firestore accepts it.
+  /// The person who registers becomes the team leader. Only reports success
+  /// (and notifies teammates) after Firestore accepts it.
   Future<Result> register(String userId, String competitionId,
-      {required String teamName, String? projectId, List<String> members = const []}) async {
+      {required String teamName, List<String> members = const []}) async {
     final u = db.users[userId];
     final c = db.competitionById(competitionId);
     if (u == null || c == null) return const Result.fail('Competition not found.');
@@ -374,7 +398,10 @@ class CompetitionController {
     if (!isEligible(c, u)) return const Result.fail('You are not eligible for this competition.');
     if (hasJoined(userId, competitionId)) return const Result.fail('You have already registered for this competition.');
     if (teamName.trim().isEmpty) return const Result.fail('Team name is required.');
-    final cleaned = members.map((m) => m.trim().toUpperCase()).where((m) => m.isNotEmpty && m != userId).toSet().toList();
+    if (teamName.trim().length > maxTeamNameLength) {
+      return const Result.fail('Team name must be at most $maxTeamNameLength characters.');
+    }
+    final cleaned = cleanMembers(userId, members);
     final teamError = validateTeam(userId, c, cleaned);
     if (teamError != null) return Result.fail(teamError);
 
@@ -382,7 +409,6 @@ class CompetitionController {
       id: entryDocId(competitionId, userId),
       competitionId: competitionId,
       userId: userId,
-      projectId: projectId,
       teamName: teamName.trim(),
       members: cleaned,
       registeredAt: DateTime.now(),
@@ -391,12 +417,75 @@ class CompetitionController {
     if (saveError != null) return Result.fail('Registration was not saved. $saveError');
     if (!db.entries.any((e) => e.id == entry.id)) db.entries.add(entry); // snapshot may have added it already
 
-    notifier.send(userId, 'Registration confirmed', 'Team ${teamName.trim()} is registered for ${c.name}.',
+    notifier.send(userId, 'Registration confirmed', 'Team ${entry.teamName} is registered for ${c.name}.',
         type: NotifType.success);
     for (final m in cleaned) {
-      notifier.send(m, 'Added to a team', '${u.name} added you to team ${teamName.trim()} for ${c.name}.');
+      notifier.send(m, 'Added to a team', '${u.name} added you to team ${entry.teamName} for ${c.name}.');
     }
     return const Result.ok('Registration confirmed.');
+  }
+
+  /// The leader changes the team name or adds / removes members before the
+  /// entry deadline. Members are told when they are added or removed.
+  Future<Result> updateEntry(String userId, String competitionId,
+      {required String teamName, List<String> members = const []}) async {
+    final u = db.users[userId];
+    final c = db.competitionById(competitionId);
+    final e = entryOf(userId, competitionId);
+    if (u == null || c == null || e == null) return const Result.fail('Registration not found.');
+    if (!e.isLeader(userId)) return const Result.fail('Only the team leader can change the team.');
+    if (!isOpen(c)) return const Result.fail('Entries are closed, so the team can no longer be changed.');
+    if (teamName.trim().isEmpty) return const Result.fail('Team name is required.');
+    if (teamName.trim().length > maxTeamNameLength) {
+      return const Result.fail('Team name must be at most $maxTeamNameLength characters.');
+    }
+    final cleaned = cleanMembers(userId, members);
+    final teamError = validateTeam(userId, c, cleaned, ignoreEntryId: e.id);
+    if (teamError != null) return Result.fail(teamError);
+
+    final updated = e.copyWith(teamName: teamName.trim(), members: cleaned, updatedAt: DateTime.now());
+    final saveError = await _save((r) => r.updateEntry(updated));
+    if (saveError != null) return Result.fail('Changes were not saved. $saveError');
+    final i = db.entries.indexWhere((x) => x.id == e.id);
+    if (i >= 0) db.entries[i] = updated;
+    _changed();
+
+    final added = cleaned.where((m) => !e.members.contains(m));
+    final removed = e.members.where((m) => !cleaned.contains(m));
+    for (final m in added) {
+      notifier.send(m, 'Added to a team', '${u.name} added you to team ${updated.teamName} for ${c.name}.');
+    }
+    for (final m in removed) {
+      notifier.send(m, 'Removed from a team', '${u.name} removed you from team ${e.teamName} for ${c.name}.',
+          type: NotifType.warning);
+    }
+    for (final m in cleaned.where((m) => e.members.contains(m))) {
+      if (updated.teamName != e.teamName) {
+        notifier.send(m, 'Team updated', 'Your team for ${c.name} is now called ${updated.teamName}.');
+      }
+    }
+    return const Result.ok('Team updated.');
+  }
+
+  /// The leader cancels the whole registration before the entry deadline.
+  Future<Result> withdraw(String userId, String competitionId) async {
+    final u = db.users[userId];
+    final c = db.competitionById(competitionId);
+    final e = entryOf(userId, competitionId);
+    if (u == null || c == null || e == null) return const Result.fail('Registration not found.');
+    if (!e.isLeader(userId)) return const Result.fail('Only the team leader can withdraw the team.');
+    if (!isOpen(c)) return const Result.fail('Entries are closed, so the team can no longer withdraw.');
+
+    final saveError = await _save((r) => r.deleteEntry(e.id));
+    if (saveError != null) return Result.fail('Withdrawal was not saved. $saveError');
+    db.entries.removeWhere((x) => x.id == e.id);
+    _changed();
+
+    for (final m in e.members) {
+      notifier.send(m, 'Team withdrawn', '${u.name} withdrew team ${e.teamName} from ${c.name}.',
+          type: NotifType.warning);
+    }
+    return const Result.ok('Your team has been withdrawn.');
   }
 
   bool _isAdmin(String id) => db.users[id]?.role == UserRole.admin;

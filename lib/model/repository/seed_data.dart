@@ -182,7 +182,7 @@ void seedDemoData(DataStore db, DateTime now) {
   final pitch = db.competitions.first;
   db.entries.add(CompetitionEntry(
     id: db.nextId('E'), competitionId: pitch.id, userId: 'CB23001',
-    projectId: db.users['CB23001']!.projects.first.id, teamName: 'SewaBuku',
+    teamName: 'SewaBuku',
     members: ['CB23012'], registeredAt: ago(3),
   ));
 

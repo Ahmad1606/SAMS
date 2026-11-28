@@ -11,18 +11,20 @@ import 'package:sams/screen/widgets/common.dart';
 import 'package:sams/screen/competition/competition_form_screen.dart';
 import 'package:sams/screen/competition/competition_widgets.dart';
 
-/// Competition details (REQ-206). Students/staff can register a team;
-/// the administrator can edit or close entries; coordinators see faculty entries.
+/// Competition details (REQ-206). Students/staff can register a team and see
+/// their team; the leader can edit or withdraw it until entries close.
+/// The administrator can edit or close entries; coordinators see faculty entries.
 class CompetitionDetailScreen extends StatelessWidget {
   final String competitionId;
   const CompetitionDetailScreen({super.key, required this.competitionId});
 
-  Future<void> _register(BuildContext context, Competition c) async {
+  /// Opens the team sheet: a new registration, or editing [entry].
+  static Future<void> openTeamSheet(BuildContext context, Competition c, {CompetitionEntry? entry}) async {
     final r = await showModalBottomSheet<Result>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _RegisterTeamSheet(competition: c),
+      builder: (_) => _TeamSheet(competition: c, entry: entry),
     );
     if (r != null && context.mounted) showResult(context, r);
   }
@@ -39,7 +41,7 @@ class CompetitionDetailScreen extends StatelessWidget {
     final avail = svc.availability(c);
     final isAdmin = user.role == UserRole.admin;
     final match = user.isMember ? svc.match(c, interests: user.interests.toSet(), projects: user.projects) : null;
-    final joined = svc.hasJoined(user.id, c.id);
+    final myEntry = user.isMember ? svc.entryOf(user.id, c.id) : null;
     final eligible = user.isMember && svc.isEligible(c, user);
 
     return Scaffold(
@@ -118,9 +120,8 @@ class CompetitionDetailScreen extends StatelessWidget {
           ],
           if (user.isMember) ...[
             const SizedBox(height: 6),
-            if (joined)
-              const NoticeBanner(
-                  icon: Icons.check_circle_outline, color: AppColors.success, message: 'You are registered for this competition.')
+            if (myEntry != null)
+              _MyTeamCard(competition: c, entry: myEntry)
             else if (!eligible)
               const NoticeBanner(
                   icon: Icons.block, color: AppColors.warning, message: 'You are not eligible for this competition.')
@@ -129,7 +130,7 @@ class CompetitionDetailScreen extends StatelessWidget {
                 style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
                 icon: const Icon(Icons.how_to_reg),
                 label: Text(avail == CompetitionAvailability.closed ? 'Entries closed' : 'Register team'),
-                onPressed: avail == CompetitionAvailability.closed ? null : () => _register(context, c),
+                onPressed: avail == CompetitionAvailability.closed ? null : () => openTeamSheet(context, c),
               ),
           ],
           if (isAdmin || user.role == UserRole.coordinator) _entries(app, c, user),
@@ -189,7 +190,7 @@ class CompetitionDetailScreen extends StatelessWidget {
                 Text('Team ${e.teamName}', style: const TextStyle(fontWeight: FontWeight.w600)),
                 Text(
                   'Lead: ${app.userById(e.userId)?.name ?? e.userId}'
-                  '${e.members.isEmpty ? '' : '  |  Members: ${e.members.join(', ')}'}'
+                  '${e.members.isEmpty ? '' : '  |  Members: ${e.members.map((m) => app.userById(m)?.name ?? m).join(', ')}'}'
                   '  |  ${fmtDate(e.registeredAt)}',
                   style: const TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
@@ -201,21 +202,133 @@ class CompetitionDetailScreen extends StatelessWidget {
   }
 }
 
-/// "Register team" bottom sheet (wireframe 4.1.2).
-class _RegisterTeamSheet extends StatefulWidget {
+/// "My team" card: every person in the team sees the team, its leader and
+/// members. Only the leader can edit or withdraw, and only until entries close.
+class _MyTeamCard extends StatelessWidget {
   final Competition competition;
-  const _RegisterTeamSheet({required this.competition});
+  final CompetitionEntry entry;
+  const _MyTeamCard({required this.competition, required this.entry});
+
+  Future<void> _withdraw(BuildContext context) async {
+    final app = context.read<AppController>();
+    final ok = await confirmDialog(context,
+        title: 'Withdraw team',
+        message: 'Withdraw team ${entry.teamName} from ${competition.name}? '
+            '${entry.members.isEmpty ? '' : 'Your ${entry.members.length} member(s) will be notified. '}'
+            'You can register again while entries are open.',
+        confirmLabel: 'Withdraw',
+        danger: true);
+    if (!ok || !context.mounted) return;
+    final r = await app.competitions.withdraw(app.me.id, competition.id);
+    if (context.mounted) showResult(context, r);
+  }
 
   @override
-  State<_RegisterTeamSheet> createState() => _RegisterTeamSheetState();
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final me = app.me;
+    final svc = app.competitions;
+    final isLeader = entry.isLeader(me.id);
+    final canEdit = svc.canEditEntry(entry, me.id);
+    final open = svc.isOpen(competition);
+    final people = [entry.userId, ...entry.members];
+
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.check_circle_outline, color: AppColors.success),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('You are registered as ${isLeader ? 'team leader' : 'a team member'}',
+                    style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text('Team ${entry.teamName}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          InfoRow('Registered', fmtDate(entry.registeredAt)),
+          if (entry.updatedAt != null) InfoRow('Last changed', fmtDate(entry.updatedAt!)),
+          InfoRow('Team size', '${people.length} of ${CompetitionController.maxTeamSize}'),
+          const SizedBox(height: 8),
+          for (final id in people)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  UserAvatar(app.userById(id)?.name ?? id, radius: 15),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${app.userById(id)?.name ?? id}${id == me.id ? ' (you)' : ''}',
+                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text('$id  |  ${app.userById(id)?.faculty ?? '-'}',
+                            style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                  if (id == entry.userId) const StatusChip('Leader', AppColors.primary, dense: true),
+                ],
+              ),
+            ),
+          const SizedBox(height: 10),
+          if (canEdit)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit team'),
+                    onPressed: () => CompetitionDetailScreen.openTeamSheet(context, competition, entry: entry),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(foregroundColor: AppColors.danger),
+                    onPressed: () => _withdraw(context),
+                    child: const Text('Withdraw'),
+                  ),
+                ),
+              ],
+            )
+          else
+            Text(
+              !open
+                  ? 'Entries are closed, so the team is locked.'
+                  : 'Only the team leader (${app.userById(entry.userId)?.name ?? entry.userId}) can change the team '
+                      'until ${fmtDate(competition.entryDeadline)}.',
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
+/// "Register team" bottom sheet (wireframe 4.1.2). With [entry] it edits
+/// that team instead (leader only).
+class _TeamSheet extends StatefulWidget {
+  final Competition competition;
+  final CompetitionEntry? entry;
+  const _TeamSheet({required this.competition, this.entry});
+
+  @override
+  State<_TeamSheet> createState() => _TeamSheetState();
+}
+
+class _TeamSheetState extends State<_TeamSheet> {
   final _team = TextEditingController();
   final _members = TextEditingController();
-  String? _projectId;
   String? _error;
   bool _saving = false;
+
+  bool get _editing => widget.entry != null;
 
   Future<void> _confirm() async {
     final app = context.read<AppController>();
@@ -223,13 +336,10 @@ class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
       _saving = true;
       _error = null;
     });
-    final r = await app.competitions.register(
-      app.me.id,
-      widget.competition.id,
-      teamName: _team.text,
-      projectId: _projectId,
-      members: _members.text.split(RegExp(r'[,\s]+')),
-    );
+    final members = _members.text.split(RegExp(r'[,\s]+'));
+    final r = _editing
+        ? await app.competitions.updateEntry(app.me.id, widget.competition.id, teamName: _team.text, members: members)
+        : await app.competitions.register(app.me.id, widget.competition.id, teamName: _team.text, members: members);
     if (!mounted) return;
     if (r.ok) {
       Navigator.pop(context, r);
@@ -244,10 +354,10 @@ class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
   @override
   void initState() {
     super.initState();
-    final user = context.read<AppController>().me;
-    if (user.projects.isNotEmpty) {
-      _projectId = user.projects.first.id;
-      _team.text = user.projects.first.name;
+    final e = widget.entry;
+    if (e != null) {
+      _team.text = e.teamName;
+      _members.text = e.members.join(', ');
     }
   }
 
@@ -260,34 +370,28 @@ class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.read<AppController>();
-    final user = app.me;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Register team', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          Text(_editing ? 'Edit team' : 'Register team', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
           Text(widget.competition.name, style: const TextStyle(color: AppColors.muted)),
           const SizedBox(height: 14),
-          DropdownButtonFormField<String?>(
-            value: _projectId,
-            decoration: deco('Project'),
-            items: [
-              const DropdownMenuItem<String?>(value: null, child: Text('No project')),
-              for (final p in user.projects) DropdownMenuItem<String?>(value: p.id, child: Text(p.name)),
-            ],
-            onChanged: (v) => setState(() => _projectId = v),
+          TextField(
+            controller: _team,
+            maxLength: CompetitionController.maxTeamNameLength,
+            decoration: deco('Team name'),
           ),
-          const SizedBox(height: 10),
-          TextField(controller: _team, decoration: deco('Team name')),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           TextField(
             controller: _members,
             textCapitalization: TextCapitalization.characters,
             decoration: deco('Other members (matric nos.)',
-                hint: 'CB23012, CB22107', helper: 'Up to ${CompetitionController.maxTeamSize - 1} people, separated by commas'),
+                hint: 'CB23012, CB22107',
+                helper: 'Up to ${CompetitionController.maxTeamSize - 1} people, separated by commas. '
+                    'You are the team leader.'),
           ),
           if (_error != null)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: AppColors.danger))),
@@ -296,7 +400,7 @@ class _RegisterTeamSheetState extends State<_RegisterTeamSheet> {
             onPressed: _saving ? null : _confirm,
             child: _saving
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Confirm registration'),
+                : Text(_editing ? 'Save changes' : 'Confirm registration'),
           ),
         ],
       ),
