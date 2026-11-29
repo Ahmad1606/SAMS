@@ -386,41 +386,89 @@ void main() {
     });
   });
 
+
   group('UC-400 Bulletin and Media Promotion', () {
-    test('REQ-401/405/407 create draft, publish, visible to students', () {
-      final c = _Ctx();
-      final d = BulletinDraft()
-        ..title = 'Hello'
-        ..body = 'World'
-        ..publishNow = false;
-      expect(c.bulletins.create('A0001', d).ok, isTrue);
-      final b = c.db.bulletins.last;
-      final student = c.db.users['CB23001']!;
-      expect(c.bulletins.publishedFor(student).contains(b), isFalse);
-      expect(c.bulletins.publish('A0001', b.id).ok, isTrue);
-      expect(c.bulletins.publishedFor(student).contains(b), isTrue);
-      expect(c.bulletins.unpublish('A0001', b.id).ok, isTrue);
-      expect(c.bulletins.publishedFor(student).contains(b), isFalse);
-    });
+    test(
+      'REQ-401/405/407 create draft, publish, visible to students',
+          () async {
+        final c = _Ctx();
+        final d = BulletinDraft()
+          ..title = 'Hello'
+          ..body = 'World'
+          ..publishNow = false;
 
-    test('REQ-404 required fields; only admin can manage', () {
-      final c = _Ctx();
-      expect(c.bulletins.create('A0001', BulletinDraft()..body = 'x').ok, isFalse);
-      expect(c.bulletins.create('CB23001', BulletinDraft()..title = 'a'..body = 'b').ok, isFalse);
-    });
+        final createResult = await c.bulletins.create('A0001', d);
+        expect(createResult.ok, isTrue);
 
-    test('REQ-406 delete', () {
+        final b = c.db.bulletins.last;
+        final student = c.db.users['CB23001']!;
+
+        expect(c.bulletins.publishedFor(student).contains(b), isFalse);
+
+        final publishResult = await c.bulletins.publish('A0001', b.id);
+        expect(publishResult.ok, isTrue);
+
+        final publishedBulletin = c.db.bulletinById(b.id)!;
+        expect(
+          c.bulletins.publishedFor(student).contains(publishedBulletin),
+          isTrue,
+        );
+
+        final unpublishResult =
+        await c.bulletins.unpublish('A0001', b.id);
+        expect(unpublishResult.ok, isTrue);
+
+        final unpublishedBulletin = c.db.bulletinById(b.id)!;
+        expect(
+          c.bulletins.publishedFor(student).contains(unpublishedBulletin),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'REQ-404 required fields; only admin can manage',
+          () async {
+        final c = _Ctx();
+
+        final invalidResult = await c.bulletins.create(
+          'A0001',
+          BulletinDraft()..body = 'x',
+        );
+        expect(invalidResult.ok, isFalse);
+
+        final unauthorizedResult = await c.bulletins.create(
+          'CB23001',
+          BulletinDraft()
+            ..title = 'a'
+            ..body = 'b',
+        );
+        expect(unauthorizedResult.ok, isFalse);
+      },
+    );
+
+    test('REQ-406 delete', () async {
       final c = _Ctx();
       final id = c.db.bulletins.first.id;
-      expect(c.bulletins.delete('A0001', id).ok, isTrue);
+
+      final result = await c.bulletins.delete('A0001', id);
+      expect(result.ok, isTrue);
       expect(c.db.bulletinById(id), isNull);
     });
 
     test('REQ-409 faculty audience', () {
       final c = _Ctx();
-      final fimPost = c.db.bulletins.firstWhere((b) => b.audience == 'FIM');
-      expect(c.bulletins.publishedFor(c.db.users['C1002']!).contains(fimPost), isTrue);
-      expect(c.bulletins.publishedFor(c.db.users['CB23001']!).contains(fimPost), isFalse);
+      final fimPost =
+      c.db.bulletins.firstWhere((b) => b.audience == 'FIM');
+
+      expect(
+        c.bulletins.publishedFor(c.db.users['C1002']!).contains(fimPost),
+        isTrue,
+      );
+      expect(
+        c.bulletins.publishedFor(c.db.users['CB23001']!).contains(fimPost),
+        isFalse,
+      );
     });
   });
 }

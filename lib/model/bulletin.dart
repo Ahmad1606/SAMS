@@ -1,4 +1,3 @@
-import 'package:sams/model/attachment.dart';
 
 enum BulletinCategory { promotion, bulletin, achievement, programme }
 
@@ -38,10 +37,10 @@ class Bulletin {
   String body;
   BulletinCategory category;
 
-  /// null = All UMPSA, otherwise a faculty code.
+  // null = All UMPSA, otherwise a faculty code.
   String? audience;
+
   bool pinned;
-  Attachment? cover;
   String? link;
   BulletinStatus status;
   final String authorId;
@@ -58,14 +57,13 @@ class Bulletin {
     required this.createdAt,
     this.audience,
     this.pinned = false,
-    this.cover,
     this.link,
     this.status = BulletinStatus.draft,
     DateTime? updatedAt,
     this.publishedAt,
   }) : updatedAt = updatedAt ?? createdAt;
 
-  /// Publication date shown in lists (REQ-404).
+  // Publication date shown in lists (REQ-404).
   DateTime get displayDate => publishedAt ?? updatedAt;
 }
 
@@ -75,7 +73,6 @@ class BulletinDraft {
   BulletinCategory category = BulletinCategory.promotion;
   String? audience;
   bool pinned = false;
-  Attachment? cover;
   String link = '';
   bool publishNow = true;
 
@@ -87,7 +84,6 @@ class BulletinDraft {
     ..category = b.category
     ..audience = b.audience
     ..pinned = b.pinned
-    ..cover = b.cover
     ..link = b.link ?? ''
     ..publishNow = b.status == BulletinStatus.published;
 }

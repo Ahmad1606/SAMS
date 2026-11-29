@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,7 +7,6 @@ import 'package:sams/core/theme.dart';
 import 'package:sams/model/models.dart';
 import 'package:sams/controller/app_controller.dart';
 import 'package:sams/screen/widgets/common.dart';
-import 'package:sams/screen/widgets/file_field.dart';
 import 'package:sams/screen/bulletin/bulletin_detail_screen.dart';
 
 /// Published bulletins for students, staff and coordinators (REQ-407, 409, 410).
@@ -14,7 +14,8 @@ class BulletinFeedScreen extends StatefulWidget {
   const BulletinFeedScreen({super.key});
 
   @override
-  State<BulletinFeedScreen> createState() => _BulletinFeedScreenState();
+  State<BulletinFeedScreen> createState() =>
+      _BulletinFeedScreenState();
 }
 
 class _BulletinFeedScreenState extends State<BulletinFeedScreen> {
@@ -26,10 +27,18 @@ class _BulletinFeedScreenState extends State<BulletinFeedScreen> {
     final app = context.watch<AppController>();
     final user = app.me;
     final isCoordinator = user.role == UserRole.coordinator;
-    final items = app.bulletins.publishedFor(user, category: _category, facultyOnly: _facultyOnly);
+
+    final items = app.bulletins.publishedFor(
+      user,
+      category: _category,
+      facultyOnly: _facultyOnly,
+    );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Media & bulletin'), actions: const [AppBarActions()]),
+      appBar: AppBar(
+        title: const Text('Media & bulletin'),
+        actions: const [AppBarActions()],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -48,30 +57,44 @@ class _BulletinFeedScreenState extends State<BulletinFeedScreen> {
                     }),
                   ),
                 ),
+
                 if (isCoordinator)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: FilterChip(
                       label: Text('${user.faculty} only'),
                       selected: _facultyOnly,
-                      onSelected: (v) => setState(() => _facultyOnly = v),
+                      onSelected: (v) => setState(
+                            () => _facultyOnly = v,
+                      ),
                     ),
                   ),
+
                 for (final c in BulletinCategory.values)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       label: Text(c.label),
                       selected: _category == c,
-                      onSelected: (v) => setState(() => _category = v ? c : null),
+                      onSelected: (v) => setState(
+                            () => _category = v ? c : null,
+                      ),
                     ),
                   ),
               ],
             ),
           ),
+
           const SizedBox(height: 12),
-          if (items.isEmpty) const EmptyState(icon: Icons.campaign_outlined, message: 'No bulletins to show.'),
-          for (final b in items) BulletinCard(bulletin: b),
+
+          if (items.isEmpty)
+            const EmptyState(
+              icon: Icons.campaign_outlined,
+              message: 'No bulletins to show.',
+            ),
+
+          for (final b in items)
+            BulletinCard(bulletin: b),
         ],
       ),
     );
@@ -81,47 +104,86 @@ class _BulletinFeedScreenState extends State<BulletinFeedScreen> {
 class BulletinCard extends StatelessWidget {
   final Bulletin bulletin;
   final Widget? trailing;
-  const BulletinCard({super.key, required this.bulletin, this.trailing});
+
+  const BulletinCard({
+    super.key,
+    required this.bulletin,
+    this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
     final b = bulletin;
+
     return Panel(
       padding: EdgeInsets.zero,
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => BulletinDetailScreen(bulletinId: b.id))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (b.cover != null && b.cover!.isImage) AttachmentView(b.cover!, height: 140),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => BulletinDetailScreen(
+            bulletinId: b.id,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Row(children: [
-                        if (b.pinned) const Padding(
+                      if (b.pinned)
+                        const Padding(
                           padding: EdgeInsets.only(right: 4),
-                          child: Icon(Icons.push_pin, size: 14, color: AppColors.accent),
+                          child: Icon(
+                            Icons.push_pin,
+                            size: 14,
+                            color: AppColors.accent,
+                          ),
                         ),
-                        Text('${b.category.label}  |  ${fmtDate(b.displayDate)}${b.audience == null ? '' : '  |  ${b.audience}'}',
-                            style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-                      ]),
-                      const SizedBox(height: 4),
-                      Text(b.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      const SizedBox(height: 4),
-                      Text(b.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                      Expanded(
+                        child: Text(
+                          '${b.category.label}  |  '
+                              '${fmtDate(b.displayDate)}'
+                              '${b.audience == null ? '' : '  |  ${b.audience}'}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                if (trailing != null) trailing!,
-              ],
+                  const SizedBox(height: 4),
+
+                  Text(
+                    b.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+
+                  Text(
+                    b.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+
+            if (trailing != null) trailing!,
+          ],
+        ),
       ),
     );
   }

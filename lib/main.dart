@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -11,14 +12,25 @@ import 'package:sams/controller/app_controller.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Manage Entrepreneurship Competition stores its data in Cloud Firestore.
-  // If Firebase is not configured yet, the app still runs on demo data.
+  // Initialize Firebase and create the module repositories.
   final firebase = await FirebaseService.initialize();
 
-  final state = AppController(competitionRepository: firebase.competitionRepository, firebaseError: firebase.error);
-  state.competitions.connect();
+  final state = AppController(
+    competitionRepository: firebase.competitionRepository,
+    bulletinRepository: firebase.bulletinRepository,
+    firebaseError: firebase.error,
+  );
 
-  runApp(ChangeNotifierProvider.value(value: state, child: const SamsApp()));
+  // Start live Firestore synchronization.
+  state.competitions.connect();
+  state.bulletins.connect();
+
+  runApp(
+    ChangeNotifierProvider.value(
+      value: state,
+      child: const SamsApp(),
+    ),
+  );
 }
 
 class SamsApp extends StatelessWidget {
@@ -26,12 +38,17 @@ class SamsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final userId = context.select<AppController, String?>((s) => s.currentUser?.id);
+    final userId = context.select<AppController, String?>(
+          (s) => s.currentUser?.id,
+    );
+
     return MaterialApp(
       title: '${AppConfig.appName} - ${AppConfig.brand}',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      home: userId == null ? const LoginScreen() : RoleShell(key: ValueKey(userId)),
+      home: userId == null
+          ? const LoginScreen()
+          : RoleShell(key: ValueKey(userId)),
     );
   }
 }
